@@ -1,0 +1,321 @@
+// The page "Teams" of the menu: the player's own teams for the battle and rental passes, kept in teams.ini. See teams.h.
+#include "teams.h"
+#include "mod_api.h"
+#include <imgui.h>
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <vector>
+namespace {
+const char* const kFile = "teams.ini";
+struct Pass { bool on = false, made = false, rental = false; TeamMon mons[TEAM_SIZE] = {}; };
+Pass sPasses[TEAM_PASSES];
+bool sRead;
+const char* const kStats[] = {"HP", "Attack", "Defense", "Speed", "Sp. Atk", "Sp. Def"};
+#ifndef MORE_TYPES
+#define MORE_TYPES
+#endif
+const char* const kTypes[] = {"Normal", "Fighting", "Flying", "Poison", "Ground", "Rock", "Bug", "Ghost", "Steel", "???", "Fire", "Water", "Grass", "Electric", "Psychic", "Ice", "Dragon", "Dark", MORE_TYPES};
+const char* const kKinds[] = {"Physical", "Special", "Status"};
+const char* type(int t) { return t >= 0 && t < (int)std::size(kTypes) ? kTypes[t] : "?"; }
+const char* kFormat = " %d = species %d form %d level %d gender %d shiny %d nature %d ability %d item %d moves %d %d %d %d iv %d %d %d %d %d %d ev %d %d %d %d %d %d";
+void read() {
+  if (sRead) return;
+  sRead = true;
+  FILE* f = fopen(kFile, "r");
+  if (!f) return;
+  Pass* p = nullptr;
+  for (char line[512]; fgets(line, sizeof(line), f);) {
+    int n, on; TeamMon m{};
+    if (sscanf(line, " [pass %d]", &n) == 1) { p = n >= 1 && n <= TEAM_PASSES ? &sPasses[n - 1] : nullptr; continue; }
+    if (!p) continue;
+    if (sscanf(line, " on = %d", &on) == 1) { p->on = on; continue; }
+    if (strstr(line, "to = ")) { p->rental = strstr(line, "rental"); continue; }
+    if (sscanf(line, kFormat, &n, &m.species, &m.form, &m.level, &m.gender, &m.shiny, &m.nature, &m.ability, &m.item, &m.moves[0], &m.moves[1], &m.moves[2], &m.moves[3],
+          &m.iv[0], &m.iv[1], &m.iv[2], &m.iv[3], &m.iv[4], &m.iv[5], &m.ev[0], &m.ev[1], &m.ev[2], &m.ev[3], &m.ev[4], &m.ev[5]) == 25 && n >= 1 && n <= TEAM_SIZE) { p->mons[n - 1] = m; p->made = true; }
+  }
+  fclose(f);
+}
+std::string text(int what, int number) {
+  char b[400]; if (!team_text(what, number, b, sizeof(b))) return "";
+  std::string s = b;
+  if (what == TEAM_NATURE) for (const char* end : {".", " nature"}) if (s.ends_with(end)) s.erase(s.size() - strlen(end)); // "Quiet nature."
+  return s;
+}
+void write() {
+  const std::string temporary = std::string(kFile) + ".new"; // the old file stays until the new one is complete
+  FILE* f = fopen(temporary.c_str(), "w");
+  if (!f) { fprintf(stderr, "%s could not be written\n", kFile); return; }
+  fprintf(f, "# Own teams for the battle and rental passes. The page \"Teams\" of the menu (F1) writes this file. on = 0: the pass keeps the game's team.\n# to = battle: team 1 is in Battle Pass 1, and so on; to = rental: in the rental pass of that number\n");
+  for (int i = 0; i < TEAM_PASSES; i++) {
+    const Pass& p = sPasses[i];
+    if (!p.made) continue;
+    fprintf(f, "\n[pass %d]\non = %d\nto = %s\n", i + 1, p.on, p.rental ? "rental" : "battle");
+    for (int k = 0; k < TEAM_SIZE; k++) {
+      const TeamMon& m = p.mons[k];
+      fprintf(f, "# %s\n", text(TEAM_SPECIES, m.species).c_str());
+      fprintf(f, kFormat + 1, k + 1, m.species, m.form, m.level, m.gender, m.shiny, m.nature, m.ability, m.item, m.moves[0], m.moves[1], m.moves[2], m.moves[3],
+        m.iv[0], m.iv[1], m.iv[2], m.iv[3], m.iv[4], m.iv[5], m.ev[0], m.ev[1], m.ev[2], m.ev[3], m.ev[4], m.ev[5]);
+      fputc('\n', f);
+    }
+  }
+  const bool good = !ferror(f);
+  if (fclose(f) || !good || rename(temporary.c_str(), kFile)) fprintf(stderr, "%s could not be written\n", kFile);
+}
+
+struct Row { int number; std::string name; };
+const std::vector<Row>& all(int what) { // the names by the alphabet, natures in the game's order
+  static std::vector<Row> lists[TEAM_NATURE + 1];
+  auto& l = lists[what];
+  if (l.empty()) {
+    for (int i = 0, n = team_count(what); i < n; i++) if (auto s = text(what, i); !s.empty()) l.push_back({i, s});
+    if (what != TEAM_NATURE) std::stable_sort(l.begin(), l.end(), [](auto& a, auto& b) { return a.name < b.name; });
+  }
+  return l;
+}
+std::string name(int what, int number, const char* none) { auto s = text(what, number); return s.empty() ? none : s; }
+bool contains(const std::string& s, const char* part) {
+  const size_t n = strlen(part);
+  return std::search(s.begin(), s.end(), part, part + n, [](char a, char b) { return tolower((unsigned char)a) == tolower((unsigned char)b); }) != s.end();
+}
+// A button that opens a list with a field to search in it. "first" says which rows come first, "about" what stands behind a name.
+bool pick(const char* id, const std::string& label, int what, int& value, float width, float height, const char* none, const char* onlyFirst,
+          const std::function<bool(int)>& first, const std::function<std::string(int)>& about) {
+  static char find[64]; static bool some = true; static std::vector<const Row*> rows; static std::string shownFor; static size_t left;
+  bool changed = false;
+  ImGui::PushID(id);
+  if (ImGui::Button((label + "###open").c_str(), {width, 0})) { find[0] = 0; some = true; shownFor.clear(); ImGui::OpenPopup("list"); }
+  ImGui::SetNextWindowSize({height * 26, height * 17}); ImGui::SetNextWindowBgAlpha(1);
+  if (ImGui::BeginPopup("list", ImGuiWindowFlags_NoMove)) {
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    ImGui::SetNextItemWidth(onlyFirst ? height * 9 : -1);
+    ImGui::InputTextWithHint("##find", "Search", find, sizeof(find));
+    if (onlyFirst) { ImGui::SameLine(); ImGui::Checkbox(onlyFirst, &some); }
+    const std::string key = std::string(id) + "/" + find + "/" + (some ? "1" : "0") + std::to_string(value);
+    if (key != shownFor) { // the list anew
+      shownFor = key; rows.clear();
+      std::vector<const Row*> later;
+      for (const Row& r : all(what)) {
+        if (find[0] && !contains(r.name, find) && !contains(about ? about(r.number) : "", find)) continue;
+        if (!first || first(r.number)) rows.push_back(&r); else later.push_back(&r);
+      }
+      left = later.size();
+      if (!onlyFirst || !some) rows.insert(rows.end(), later.begin(), later.end());
+    }
+    if (ImGui::BeginChild("rows")) {
+      if (none && !find[0] && ImGui::Selectable(none, !value)) { changed = value != 0; value = 0; ImGui::CloseCurrentPopup(); }
+      ImGuiListClipper clip; clip.Begin((int)rows.size());
+      while (clip.Step()) for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
+        const Row& r = *rows[i];
+        ImGui::PushID(r.number);
+        if (ImGui::Selectable("##row", r.number == value)) { changed = r.number != value; value = r.number; ImGui::CloseCurrentPopup(); }
+        ImGui::SameLine(0, 0); ImGui::TextUnformatted(r.name.c_str());
+        if (about) { ImGui::SameLine(height * 9); ImGui::TextDisabled("%s", about(r.number).c_str()); }
+        ImGui::PopID();
+      }
+      if (rows.empty()) { if (onlyFirst && some && left) ImGui::TextDisabled("Nothing found. %d more without \"%s\".", (int)left, onlyFirst); else ImGui::TextDisabled("Nothing found."); }
+    }
+    ImGui::EndChild();
+    ImGui::EndPopup();
+  }
+  ImGui::PopID();
+  return changed;
+}
+void hint(const std::string& s, float height) {
+  if (s.empty() || !ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return;
+  ImGui::BeginTooltip(); ImGui::PushTextWrapPos(height * 18); ImGui::TextUnformatted(s.c_str()); ImGui::PopTextWrapPos(); ImGui::EndTooltip();
+}
+std::string about_species(int n) { TeamSpecies s; team_species(n, 0, &s); if (!s.base[0]) return ""; std::string t = type(s.types[0]); if (s.types[1] != s.types[0]) t += std::string(", ") + type(s.types[1]); return t; }
+std::string about_move(int n) {
+  TeamMove m; team_move(n, &m); char b[80];
+  if (m.kind == 2) snprintf(b, sizeof(b), "%s, Status, %d PP", type(m.type), m.pp);
+  else snprintf(b, sizeof(b), "%s, %s, %s%s, %d PP", type(m.type), m.kind == 1 ? kKinds[1] : kKinds[0], m.power > 1 ? "power " : "power varies", m.power > 1 ? std::to_string(m.power).c_str() : "", m.pp);
+  return b;
+}
+constexpr int kOrder[] = {1, 2, 3, 4, 5}; // the stats that a nature can change, in its order
+std::string about_nature(int n) { return n / 5 == n % 5 ? "no change" : std::string("+") + kStats[kOrder[n / 5]] + "  -" + kStats[kOrder[n % 5]]; }
+int stat(const TeamMon& m, const TeamSpecies& s, int i) {
+  if (s.base[i] == 1 && !i) return 1; // Shedinja
+  int v = (2 * s.base[i] + m.iv[i] + m.ev[i] / 4) * m.level / 100;
+  if (!i) return v + m.level + 10;
+  v += 5;
+  if (m.nature / 5 != m.nature % 5) v = v * (kOrder[m.nature / 5] == i ? 110 : kOrder[m.nature % 5] == i ? 90 : 100) / 100;
+  return v;
+}
+void fit(TeamMon& m) { // after a new species or form: only what it can have
+  TeamSpecies s; team_species(m.species, m.form, &s);
+  m.ability = s.abilities[0];
+  m.gender = s.female == 255 ? 2 : s.female == 254 ? 1 : s.female == 0 ? 0 : m.gender == 1 ? 1 : 0;
+  std::vector<int> hits, other; // its best moves of different types, then any others
+  const bool special = s.base[4] > s.base[1];
+  for (const Row& r : all(TEAM_MOVE)) if (team_learns(m.species, m.form, r.number)) { TeamMove t; team_move(r.number, &t); (t.kind != 2 && t.power > 1 ? hits : other).push_back(r.number); }
+  auto worth = [&](int n) { TeamMove t; team_move(n, &t); const bool own = t.type == s.types[0] || t.type == s.types[1]; return std::min(t.power, 120) * (t.accuracy ? t.accuracy : 100) * (own ? 3 : 2) * ((t.kind == 1) == special ? 3 : 2); };
+  std::stable_sort(hits.begin(), hits.end(), [&](int a, int b) { return worth(a) > worth(b); });
+  int count = 0; std::vector<int> types;
+  std::fill(m.moves, m.moves + 4, 0);
+  for (int n : hits) { TeamMove t; team_move(n, &t); if (count < 4 && std::find(types.begin(), types.end(), t.type) == types.end()) { m.moves[count++] = n; types.push_back(t.type); } }
+  for (auto* l : {&hits, &other}) for (int n : *l) if (count < 4 && std::find(m.moves, m.moves + 4, n) == m.moves + 4) m.moves[count++] = n;
+}
+void keep(TeamMon& m) { // after a new form of other values: the moves that it still learns stay
+  const TeamMon old = m; int count = 0;
+  fit(m);
+  for (int n : old.moves) if (n && team_learns(m.species, m.form, n)) count++;
+  if (!count) return;
+  std::fill(m.moves, m.moves + 4, 0); count = 0;
+  for (int n : old.moves) if (n && team_learns(m.species, m.form, n)) m.moves[count++] = n;
+}
+}
+int pc_own_team(int pass, int slot, TeamMon* mon) {
+  read();
+  if (pass < 0 || pass >= TEAM_PASSES || slot < 0 || slot >= TEAM_SIZE || !sPasses[pass].on || !sPasses[pass].made || !sPasses[pass].mons[slot].species) return 0;
+  *mon = sPasses[pass].mons[slot];
+  return 1;
+}
+int pc_team_rental(int pass) { read(); return pass >= 0 && pass < TEAM_PASSES && sPasses[pass].rental; }
+static void teams_page(float height) {
+  read();
+  if (!team_ready()) { ImGui::TextWrapped("Here you can put your own teams into your battle passes or the rental passes. Load your save first, then open this page again."); return; }
+  static int pass, slot;
+  char label[48];
+  auto pass_name = [&](int i) { snprintf(label, sizeof(label), "Team %d%s", i + 1, !sPasses[i].on ? " (off)" : ""); return label; };
+  ImGui::SetNextItemWidth(height * 6);
+  if (ImGui::BeginCombo("##pass", pass_name(pass), ImGuiComboFlags_HeightLarge)) {
+    for (int i = 0; i < TEAM_PASSES; i++) if (ImGui::Selectable(pass_name(i), i == pass)) pass = i;
+    ImGui::EndCombo();
+  }
+  Pass& p = sPasses[pass];
+  static bool dirty[TEAM_PASSES];
+  bool changed = false;
+  ImGui::SameLine();
+  if (ImGui::Checkbox("Use my own team", &p.on)) {
+    if (p.on && !p.made) { for (int i = 0; i < TEAM_SIZE; i++) team_original(pass, i, &p.mons[i]); p.made = true; }
+    changed = true;
+  }
+  char to[2][32]; for (int i = 0; i < 2; i++) snprintf(to[i], sizeof(to[i]), i ? "Rental Pass %d" : "Battle Pass %d", pass + 1);
+  ImGui::SameLine(); ImGui::BeginDisabled(!p.on); ImGui::SetNextItemWidth(height * 8);
+  if (ImGui::BeginCombo("##to", to[p.rental])) { for (int i = 0; i < 2; i++) if (ImGui::Selectable(to[i], p.rental == i) && p.rental != i) { p.rental = i; changed = true; } ImGui::EndCombo(); }
+  ImGui::EndDisabled();
+  if (p.rental && !team_owned(pass)) { ImGui::SameLine(); ImGui::TextDisabled("Not yours yet in the game"); }
+  TeamMon shown[TEAM_SIZE];
+  for (int i = 0; i < TEAM_SIZE; i++) if (p.on) shown[i] = p.mons[i]; else team_original(pass, i, &shown[i]);
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {height * 0.4f, height * 0.07f}); // closer rows: all of a Pokemon at once
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {height * 0.5f, height * 0.13f});
+  ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, {height * 0.2f, height * 0.04f});
+  const float tall = std::min(height * 19.3f, ImGui::GetIO().DisplaySize.y - height * 11.35f);
+  if (ImGui::BeginChild("team", {height * 8.2f, tall})) {
+    for (int i = 0; i < TEAM_SIZE; i++) {
+      ImGui::PushID(i);
+      const ImVec2 at = ImGui::GetCursorPos();
+      if (ImGui::Selectable("##mon", i == slot, 0, {0, height * 2.3f})) slot = i;
+      const ImVec2 next = ImGui::GetCursorPos();
+      ImGui::SetCursorPos({at.x + height * 0.2f, at.y});
+      ImGui::BeginGroup(); ImGui::TextUnformatted(name(TEAM_SPECIES, shown[i].species, shown[i].species ? "(not in the game)" : "-").c_str()); ImGui::TextDisabled("%s", about_species(shown[i].species).c_str()); ImGui::EndGroup();
+      ImGui::SetCursorPos(next); ImGui::Dummy({0, 0});
+      ImGui::PopID();
+    }
+  }
+  ImGui::EndChild();
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!p.on);
+  if (ImGui::BeginChild("mon", {0, tall})) {
+    ImGui::PushID(pass * TEAM_SIZE + slot);
+    TeamMon m = shown[slot];
+    TeamSpecies s; team_species(m.species, m.form, &s);
+    const float field = height * 9.2f, column = height * 13.6f;
+    auto caption = [&](const char* c) { ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(c); ImGui::SameLine(height * 4); };
+    auto second = [&](const char* c) { ImGui::SameLine(column); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(c); ImGui::SameLine(column + height * 3); };
+    caption("Pok\u00e9mon");
+    if (pick("species", name(TEAM_SPECIES, m.species, m.species ? "(not in the game)" : "-"), TEAM_SPECIES, m.species, field, height, nullptr, nullptr, {}, about_species)) { m.form = 0; fit(m); changed = true; }
+    second("Level"); ImGui::SetNextItemWidth(-1);
+    if (ImGui::SliderInt("##level", &m.level, 1, 100, "%d", ImGuiSliderFlags_AlwaysClamp)) changed = true;
+    caption("Ability");
+    if (pick("ability", name(TEAM_ABILITY, m.ability, "-"), TEAM_ABILITY, m.ability, field, height, nullptr, "Only its own", [&](int n) { return n == s.abilities[0] || n == s.abilities[1]; }, {})) changed = true;
+    hint(text(TEAM_ABILITY_ABOUT, m.ability), height);
+    second("Item");
+    if (pick("item", name(TEAM_ITEM, m.item, "-"), TEAM_ITEM, m.item, -1, height, "None", nullptr, {}, {})) changed = true;
+    caption("Nature");
+    if (pick("nature", name(TEAM_NATURE, m.nature, "-"), TEAM_NATURE, m.nature, field, height, nullptr, nullptr, {}, about_nature)) changed = true;
+    hint(about_nature(m.nature), height);
+    second("Gender");
+    if (s.female == 0 || s.female >= 254) { ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", s.female == 255 ? "None" : s.female == 254 ? "Female" : "Male"); }
+    else { int g = m.gender == 1; if (ImGui::RadioButton("Male", &g, 0)) { m.gender = 0; changed = true; } ImGui::SameLine(); if (ImGui::RadioButton("Female", &g, 1)) { m.gender = 1; changed = true; } }
+    bool shiny = m.shiny;
+    caption("Shiny"); if (ImGui::Checkbox("##shiny", &shiny)) { m.shiny = shiny; changed = true; }
+    int forms[40]; char form[64];
+    if (const int count = team_forms(m.species, forms, 40); count > 1) {
+      team_form_text(m.species, m.form, form, sizeof(form)); second("Form"); ImGui::SetNextItemWidth(-1);
+      if (ImGui::BeginCombo("##form", form)) {
+        for (int i = 0; i < count; i++) {
+          team_form_text(m.species, forms[i], form, sizeof(form));
+          if (!ImGui::Selectable(form, m.form == forms[i]) || m.form == forms[i]) continue;
+          TeamSpecies now; team_species(m.species, forms[i], &now);
+          const bool other = memcmp(&now, &s, sizeof(s)); // of the same values: only the looks change
+          m.form = forms[i]; if (other) keep(m);
+          changed = true;
+        }
+        ImGui::EndCombo();
+      }
+    }
+    ImGui::Separator();
+    for (int i = 0; i < 4; i++) {
+      char c[16]; snprintf(c, sizeof(c), "Move %d", i + 1);
+      caption(c);
+      int move = m.moves[i];
+      if (pick(c, name(TEAM_MOVE, move, move ? "(not in the game)" : "-"), TEAM_MOVE, move, field, height, "None", "Only moves it learns", [&](int n) { return team_learns(m.species, m.form, n); }, about_move)) {
+        for (int k = 0; k < 4; k++) if (k != i && move && m.moves[k] == move) m.moves[k] = m.moves[i]; // the two change places
+        m.moves[i] = move; changed = true;
+      }
+      hint(text(TEAM_MOVE_ABOUT, m.moves[i]), height);
+      if (m.moves[i]) { ImGui::SameLine(); ImGui::TextDisabled("%s", about_move(m.moves[i]).c_str()); }
+    }
+    ImGui::Separator();
+    if (ImGui::BeginTable("stats", 4, ImGuiTableFlags_SizingFixedFit)) {
+      const int used = m.ev[0] + m.ev[1] + m.ev[2] + m.ev[3] + m.ev[4] + m.ev[5];
+      char points[48]; snprintf(points, sizeof(points), "EVs (training), %d left", 510 - used);
+      ImGui::TableSetupColumn("", 0, height * 3.5f); ImGui::TableSetupColumn("Stat", 0, height * 2.2f); ImGui::TableSetupColumn(points, 0, height * 10.5f); ImGui::TableSetupColumn("IVs (0 to 31)", 0, height * 7.5f);
+      ImGui::TableHeadersRow();
+      for (int i = 0; i < 6; i++) {
+        ImGui::PushID(i); ImGui::TableNextRow();
+        ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(kStats[i]);
+        ImGui::TableNextColumn(); ImGui::Text("%d", stat(m, s, i));
+        int ev = m.ev[i];
+        ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1);
+        if (ImGui::SliderInt("##ev", &ev, 0, 252, "%d", ImGuiSliderFlags_AlwaysClamp)) { m.ev[i] = std::min(ev, 510 - used + m.ev[i]); changed = true; }
+        ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1);
+        if (ImGui::SliderInt("##iv", &m.iv[i], 0, 31, "%d", ImGuiSliderFlags_AlwaysClamp)) changed = true;
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+    }
+    if (p.on) p.mons[slot] = m;
+    ImGui::PopID();
+  }
+  ImGui::EndChild();
+  ImGui::EndDisabled();
+  ImGui::PopStyleVar(3);
+  ImGui::TextDisabled(p.on ? "Changes count from the next battle on." : "The passes keep their own Pokemon. Switch on \"Use my own team\" to make a team; it starts with the one of the rental pass.");
+  if (changed) dirty[pass] = true;
+  if (!ImGui::IsAnyItemActive()) // not at each step of a slider
+    for (int i = 0; i < TEAM_PASSES; i++) if (dirty[i]) { dirty[i] = false; team_apply(i); write(); }
+}
+static void page(const ModPage* p) {
+  ImGui::SetAllocatorFunctions(p->alloc, p->free, p->user);
+  ImGui::SetCurrentContext(static_cast<ImGuiContext*>(p->context));
+  teams_page(p->height);
+}
+// Our copy of the menu toolkit never opens files
+ImFileHandle ImFileOpen(const char*, const char*) { return nullptr; }
+bool ImFileClose(ImFileHandle) { return false; }
+ImU64 ImFileGetSize(ImFileHandle) { return 0; }
+ImU64 ImFileRead(void*, ImU64, ImU64, ImFileHandle) { return 0; }
+ImU64 ImFileWrite(const void*, ImU64, ImU64, ImFileHandle) { return 0; }
+extern "C" __attribute__((visibility("default"))) int pbr_mod_start(const ModApi* api) {
+  if (api->version != PBR_MOD_API) return 0;
+  api->on_rental_team(team_made);
+  api->on_passes(team_passes);
+  api->add_page("Teams", page);
+  return 1;
+}
