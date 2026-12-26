@@ -232,8 +232,9 @@ static void teams_page(float height) {
     second("Level"); ImGui::SetNextItemWidth(-1);
     if (ImGui::SliderInt("##level", &m.level, 1, 100, "%d", ImGuiSliderFlags_AlwaysClamp)) changed = true;
     caption("Ability");
-    if (pick("ability", name(TEAM_ABILITY, m.ability, "-"), TEAM_ABILITY, m.ability, field, height, nullptr, "Only its own", [&](int n) { return n == s.abilities[0] || n == s.abilities[1]; }, {})) changed = true;
-    hint(text(TEAM_ABILITY_ABOUT, m.ability), height);
+    const int ability = m.ability ? m.ability : s.abilities[0]; // 0 = its first one
+    if (pick("ability", name(TEAM_ABILITY, ability, "-"), TEAM_ABILITY, m.ability, field, height, nullptr, "Only its own", [&](int n) { return n == s.abilities[0] || n == s.abilities[1]; }, {})) changed = true;
+    hint(text(TEAM_ABILITY_ABOUT, ability), height);
     second("Item");
     if (pick("item", name(TEAM_ITEM, m.item, "-"), TEAM_ITEM, m.item, -1, height, "None", nullptr, {}, {})) changed = true;
     caption("Nature");
