@@ -128,7 +128,8 @@ void hint(const std::string& s, float height) {
   if (s.empty() || !ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return;
   ImGui::BeginTooltip(); ImGui::PushTextWrapPos(height * 18); ImGui::TextUnformatted(s.c_str()); ImGui::PopTextWrapPos(); ImGui::EndTooltip();
 }
-std::string about_species(int n) { TeamSpecies s; team_species(n, 0, &s); if (!s.base[0]) return ""; std::string t = type(s.types[0]); if (s.types[1] != s.types[0]) t += std::string(", ") + type(s.types[1]); return t; }
+std::string about_form(int n, int form) { TeamSpecies s; team_species(n, form, &s); if (!s.base[0]) return ""; std::string t = type(s.types[0]); if (s.types[1] != s.types[0]) t += std::string(", ") + type(s.types[1]); return t; }
+std::string about_species(int n) { return about_form(n, 0); }
 std::string about_move(int n) {
   TeamMove m; team_move(n, &m); char b[80];
   if (m.kind == 2) snprintf(b, sizeof(b), "%s, Status, %d PP", type(m.type), m.pp);
@@ -212,7 +213,7 @@ static void teams_page(float height) {
       if (ImGui::Selectable("##mon", i == slot, 0, {0, height * 2.3f})) slot = i;
       const ImVec2 next = ImGui::GetCursorPos();
       ImGui::SetCursorPos({at.x + height * 0.2f, at.y});
-      ImGui::BeginGroup(); ImGui::TextUnformatted(name(TEAM_SPECIES, shown[i].species, shown[i].species ? "(not in the game)" : "-").c_str()); ImGui::TextDisabled("%s", about_species(shown[i].species).c_str()); ImGui::EndGroup();
+      ImGui::BeginGroup(); ImGui::TextUnformatted(name(TEAM_SPECIES, shown[i].species, shown[i].species ? "(not in the game)" : "-").c_str()); ImGui::TextDisabled("%s", about_form(shown[i].species, shown[i].form).c_str()); ImGui::EndGroup();
       ImGui::SetCursorPos(next); ImGui::Dummy({0, 0});
       ImGui::PopID();
     }
