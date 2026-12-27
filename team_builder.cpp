@@ -485,12 +485,10 @@ static void changePasses(int box, int place, BoxPokemon *before, BoxPokemon *now
 }
 
 enum { LINKED_TRAINER = 9, LINKED_GAME = 0x19B }; // variables of the save: the trainer of the DS game that the storage is from. 0 = none, then the game does not open the boxes
-static void owner(BoxPokemon *mon) { // the trainer of a new one: the player
-    u16 name[TRAINER_NAME_LEN + 2];
+static u32 linked() { // the number of that trainer; if there is none, the player becomes it
     u32 id = fn_80162A90(LINKED_TRAINER);
-    const bool linked = id != 0;
-    const u16 *own = linked && save()->_585c4[0] ? save()->_585c4 : save()->_00010._00;
-    if (!linked) {
+    if (!id) {
+        const u16 *own = save()->_00010._00;
         id = 2166136261u;
         for (int i = 0; i < 16 && own[i]; i++) id = (id ^ own[i]) * 16777619u;
         if (!id) id = 1;
@@ -504,6 +502,12 @@ static void owner(BoxPokemon *mon) { // the trainer of a new one: the player
         }
         if (!save()->_585c4[0]) for (int i = 0; i < TRAINER_NAME_LEN; i++) save()->_585c4[i] = own[i];
     }
+    return id;
+}
+static void owner(BoxPokemon *mon) { // the trainer of a new one: the player
+    u16 name[TRAINER_NAME_LEN + 2];
+    const u32 id = linked();
+    const u16 *own = save()->_585c4[0] ? save()->_585c4 : save()->_00010._00;
     toDs(own, name, TRAINER_NAME_LEN);
     set(mon, MON_DATA_OT_ID, id);
     if (own[0]) BoxPokemon_SetValue(mon, MON_DATA_OT_NAME, name);
@@ -593,25 +597,39 @@ int box_take_back(void) {
     return 1;
 }
 
-// Everything the game gives for its battles or sells, with the functions that it uses itself
-int save_unlock(int ending) {
-    if (!team_ready()) return 0;
-    #define AT_LEAST(variable, number) if (fn_80162A90(variable) < (number)) fn_80162940(variable, number, TRUE)
-    for (int i = 0x2D; i <= 0x36; i++) AT_LEAST(i, 1);   // the colosseums
-    for (int i = 0x24B; i <= 0x250; i++) AT_LEAST(i, 2); // the news that they opened
-    static const u8 levels[][2] = {{0x43, 1}, {0x45, 1}, {0x47, 1}, {0x4A, 2}, {0x4E, 2}, {0x4C, 2}, {0x50, 2}}; // where these begin
-    for (int i = 0; i < 7; i++) AT_LEAST(levels[i][0], levels[i][1]);
-    for (int i = 1; i <= 0x36; i++) fn_801371A8(i);      // the passes; it leaves alone those in use
+// What the game gives for its battles, sells or tells, with the functions that it uses itself
+#define AT_LEAST(variable, number) if (fn_80162A90(variable) < (number)) fn_80162940(variable, number, TRUE)
+static void unlockShop() {
     for (int i = 1; i <= 16; i++) fn_80136604(i);        // the clothes that are rewards
     for (int i = 0x20D; i <= 0x248; i++) AT_LEAST(i, 1); // what the shop has to offer
     fn_80137448();
     for (int column = 0; column < 10; column++) {
         for (int i = 0, count = fn_800E8AA0(column); i < count; i++) fn_800E9330(column, i); // as if bought
     }
+}
+static void unlockColosseums(bool ending) {
+    for (int i = 0x2D; i <= 0x36; i++) AT_LEAST(i, 1);   // the colosseums
+    for (int i = 0x24B; i <= 0x250; i++) AT_LEAST(i, 2); // the news that they opened
+    static const u8 levels[][2] = {{0x43, 1}, {0x45, 1}, {0x47, 1}, {0x4A, 2}, {0x4E, 2}, {0x4C, 2}, {0x50, 2}}; // where these begin
+    for (int i = 0; i < 7; i++) AT_LEAST(levels[i][0], levels[i][1]);
     for (int i = 0x19; i <= 0x21; i++) AT_LEAST(i, 1);   // a first win in each: most have their second battle style only then
     if (ending) {
         AT_LEAST(0x39, 1);
         AT_LEAST(0x249, 7); // the sets won in Stargazer Colosseum; one more than these can be chosen, and there are eight
     }
+}
+static void skipTutorials() {
+    AT_LEAST(7, 3);                                      // the welcome of a first visit
+    for (int i = 0x17E; i <= 0x185; i++) AT_LEAST(i, 1); // the explanation of each part of the main menu, and the greeting of the second visit
+    AT_LEAST(0x51, 1);                                   // that of the first Custom Pass
+    AT_LEAST(0x27E, 1);                                  // and that of the Nintendo WFC
+}
+int save_unlock(int what, int ending) {
+    if (!team_ready()) return 0;
+    if (what & UNLOCK_SHOP) unlockShop();
+    if (what & UNLOCK_STORAGE) linked();
+    if (what & UNLOCK_COLOSSEUMS) unlockColosseums(ending != 0);
+    if (what & UNLOCK_TUTORIALS) skipTutorials();
+    if (what & UNLOCK_PASSES) for (int i = 1; i <= 0x36; i++) fn_801371A8(i); // it leaves alone those in use
     return 1;
 }

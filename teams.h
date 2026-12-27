@@ -10,6 +10,7 @@ struct TeamMon {
 };
 struct TeamSpecies { int types[2], abilities[2], base[6], female; }; // female: how many of 255, 254 = all, 255 = no gender
 struct TeamMove { int type, kind, power, accuracy, pp; };         // kind: 0 physical, 1 special, 2 status
+enum { UNLOCK_SHOP = 1, UNLOCK_STORAGE = 2, UNLOCK_COLOSSEUMS = 4, UNLOCK_TUTORIALS = 8, UNLOCK_PASSES = 16, UNLOCK_ALL = 31 };
 extern "C" {
 // in teams.cpp
 int pc_own_team(int pass, int slot, TeamMon* mon);  // 0 = the pass keeps the game's Pokemon
@@ -38,6 +39,6 @@ int box_nickname(int box, int place, char* text, int size);                  // 
 void box_owner(int box, int place, char* text, int size);                    // its original trainer
 int box_write(int box, int place, const TeamMon* mon, const char* nickname); // what is the same stays; a new one if the place is empty. 0 = not possible
 void box_remove(int box, int place);
-int save_unlock(int ending);                                                 // all colosseums, passes and clothes. ending: also what comes after the credits. 0 = not possible
+int save_unlock(int what, int ending);                                       // what: UNLOCK_ values together. ending: also what comes after the credits, with the colosseums. 0 = not possible
 int box_take_back(void);                                                     // the last change of a place; 0 = there is none
 }

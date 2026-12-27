@@ -30,7 +30,15 @@ The page Boxes shows the 18 boxes of the Pokémon storage of your save. Change a
 - Copying Pokémon from a DS game later replaces all the boxes.
 
 ### Unlock
-The button on this page opens all colosseums and gives you all Battle Passes, Rental Passes and clothes, those of the shop too. Every colosseum counts as won once, because most let you choose the battle style only then. A check mark says whether that includes what comes after the credits: some colosseums then have their later, harder battles in place of the first ones, and the ending will not play. Other records and most titles still have to be earned. It changes your save, once you save in the game; the save file is copied first, as for the boxes.
+Each button asks first, copies the save file as for the boxes, and changes your save once you save in the game:
+
+- **Get everything in the shop**: all clothes and gear, also those that are rewards.
+- **Unlock storage and Custom Passes**: as if Pokémon had been copied from a DS game.
+- **Unlock all colosseums**: every colosseum counts as won once, because most let you choose the battle style only then. A check mark says whether that includes what comes after the credits: some colosseums then have their later, harder battles in place of the first ones, and the ending will not play.
+- **Skip the receptionist's tutorials**: the welcome and the explanations of the main menu.
+- **Unlock everything**: all of these, and all Battle Passes and Rental Passes.
+
+Other records and most titles still have to be earned.
 
 ## Build
 Build pbr-recomp first, then `bash build.sh PATH_TO_PBR_RECOMP`. It also installs the mod there. `teams.cpp` is the page of the menu, `team_builder.cpp` makes the Pokémon with the game's own functions. Both use only the C++ standard library and [Dear ImGui](https://github.com/ocornut/imgui) (MIT license), which is built in. Other systems need their own build, `code/windows-x86_64.dll` for example; nobody has made one yet.

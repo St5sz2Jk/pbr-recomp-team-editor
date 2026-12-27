@@ -420,23 +420,32 @@ static void boxes_page(float height) {
   if (dirty && !ImGui::IsAnyItemActive()) put(); // not at each step of a slider
 }
 static void unlock_page(float height) {
-  if (!team_ready()) { ImGui::TextWrapped("Here you can unlock everything in the game. Load your save first, then open this page again."); return; }
-  static bool ending = true, sure; static int done;
-  ImGui::TextWrapped("This opens all colosseums and gives you all passes and all clothes, those of the shop too. Every colosseum counts as won once, so that you can choose the battle style. Your Pok\u00e9mon and the passes you already use stay as they are.");
-  ImGui::Spacing();
-  ImGui::Checkbox("Also what comes after the credits", &ending);
-  ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-  ImGui::TextWrapped("Some colosseums then have their later, harder battles in place of the first ones, and the ending will not play.");
-  ImGui::PopStyleColor();
-  ImGui::Spacing();
-  if (!sure) { if (ImGui::Button("Unlock everything")) { sure = true; done = 0; } }
-  else {
-    ImGui::TextUnformatted("This cannot be undone once you save in the game. Go on?");
-    if (ImGui::Button("Yes, unlock")) { copy_save(); done = save_unlock(ending) ? 1 : -1; sure = false; }
-    ImGui::SameLine(); if (ImGui::Button("No")) sure = false;
+  if (!team_ready()) { ImGui::TextWrapped("Here you can unlock things in the game. Load your save first, then open this page again."); return; }
+  static const struct { int what; const char *label, *about; } kinds[] = {
+    {UNLOCK_SHOP, "Get everything in the shop", "All clothes and gear, also those that are rewards. Costs nothing."},
+    {UNLOCK_STORAGE, "Unlock storage and Custom Passes", "As if Pok\u00e9mon had been copied from a DS game."},
+    {UNLOCK_COLOSSEUMS, "Unlock all colosseums", "Each counts as won once, so that you can choose the battle style."},
+    {UNLOCK_TUTORIALS, "Skip the receptionist's tutorials", "The welcome and the first visit of each part of the menu."},
+    {UNLOCK_ALL, "Unlock everything", "All of the above, and all Battle Passes and Rental Passes."}};
+  static bool ending = true; static int asked = -1, done = -1; static bool worked;
+  const float width = height * 14.5f;
+  for (int i = 0; i < 5; i++) {
+    ImGui::PushID(i);
+    if (i == 4) ImGui::Separator();
+    if (asked == i) {
+      ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("Sure?");
+      ImGui::SameLine(); if (ImGui::Button("Yes")) { copy_save(); worked = save_unlock(kinds[i].what, ending); done = i; asked = -1; }
+      ImGui::SameLine(); if (ImGui::Button("No")) asked = -1;
+    } else if (ImGui::Button(kinds[i].label, ImVec2(width, 0))) { asked = i; done = -1; }
+    ImGui::SameLine(width + height * 0.9f + ImGui::GetStyle().WindowPadding.x); ImGui::AlignTextToFramePadding();
+    if (done == i) ImGui::TextUnformatted(worked ? "Done." : "That did not work."); else ImGui::TextWrapped("%s", kinds[i].about);
+    if (i == 2) { ImGui::Checkbox("Also what comes after the credits", &ending); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Some colosseums then have their later, harder battles in place of\nthe first ones, and the ending will not play."); }
+    ImGui::PopID();
   }
-  if (done) ImGui::TextWrapped("%s", done < 0 ? "That did not work." : sCopied > 0 ? "Done. It stays once you save in the game. A copy of the save file from before is in the folder before-box-changes."
-                                                                                 : "Done. It stays once you save in the game. No copy of the save file could be made.");
+  ImGui::Spacing();
+  ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+  ImGui::TextWrapped("%s", sCopied < 0 ? "No copy of the save file could be made. Changes stay once you save in the game, and cannot be undone then." : "Changes stay once you save in the game. The save file is copied into the folder before-box-changes first.");
+  ImGui::PopStyleColor();
 }
 static void unlock(const ModPage* p) {
   ImGui::SetAllocatorFunctions(p->alloc, p->free, p->user);
