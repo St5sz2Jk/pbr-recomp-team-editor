@@ -17,6 +17,7 @@ Load your save, press F1 and open the page Teams. Choose a pass, switch your tea
 
 - The lists have a search field. Moves and abilities show the Pokémon's own first; take away the check mark to see all.
 - Pokémon with other forms have a list for them, for example Deoxys, Wormadam or Unown.
+- "Max IVs" above the IVs sets all six to 31, here and in the boxes.
 - Your saved passes stay as they are. The teams are in `teams.ini`, next to your settings, and the original Pokémon are put back before the game writes its save.
 
 ### Boxes
@@ -27,6 +28,9 @@ The page Boxes shows the 18 boxes of the Pokémon storage of your save. Change a
 - What you do not change stays as it is, byte for byte, with ribbons, trainer and where it was met. Eggs stay as they are.
 - The game opens the storage and the Custom Passes only after Pokémon were copied from a DS game. If your save never had that, the first new Pokémon marks it as linked, with your trainer's name.
 - Copying Pokémon from a DS game later replaces all the boxes.
+
+### Unlock
+The button on this page opens all colosseums and gives you all Battle Passes, Rental Passes and clothes, those of the shop too. Every colosseum counts as won once, because most let you choose the battle style only then. A check mark says whether that includes what comes after the credits: some colosseums then have their later, harder battles in place of the first ones, and the ending will not play. Other records and most titles still have to be earned. It changes your save, once you save in the game; the save file is copied first, as for the boxes.
 
 ## Build
 Build pbr-recomp first, then `bash build.sh PATH_TO_PBR_RECOMP`. It also installs the mod there. `teams.cpp` is the page of the menu, `team_builder.cpp` makes the Pokémon with the game's own functions. Both use only the C++ standard library and [Dear ImGui](https://github.com/ocornut/imgui) (MIT license), which is built in. Other systems need their own build, `code/windows-x86_64.dll` for example; nobody has made one yet.

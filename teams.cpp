@@ -227,8 +227,11 @@ bool edit(TeamMon& m, float height, char* named) {
   if (ImGui::BeginTable("stats", 4, ImGuiTableFlags_SizingFixedFit)) {
     const int used = m.ev[0] + m.ev[1] + m.ev[2] + m.ev[3] + m.ev[4] + m.ev[5];
     char points[48]; snprintf(points, sizeof(points), "EVs (training), %d left", 510 - used);
-    ImGui::TableSetupColumn("", 0, height * 3.5f); ImGui::TableSetupColumn("Stat", 0, height * 2.2f); ImGui::TableSetupColumn(points, 0, height * 10.5f); ImGui::TableSetupColumn("IVs (0 to 31)", 0, height * 7.5f);
-    ImGui::TableHeadersRow();
+    ImGui::TableSetupColumn("", 0, height * 3.5f); ImGui::TableSetupColumn("Stat", 0, height * 2.2f); ImGui::TableSetupColumn(points, 0, height * 10.5f); ImGui::TableSetupColumn("IVs", 0, height * 7.5f);
+    ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+    for (int i = 0; i < 4; i++) { ImGui::TableNextColumn(); ImGui::TableHeader(ImGui::TableGetColumnName(i)); }
+    ImGui::SameLine(height * 1.8f);
+    if (ImGui::SmallButton("Max IVs")) { std::fill(m.iv, m.iv + 6, 31); changed = true; }
     for (int i = 0; i < 6; i++) {
       ImGui::PushID(i); ImGui::TableNextRow();
       ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(kStats[i]);
@@ -416,6 +419,30 @@ static void boxes_page(float height) {
   ImGui::TextDisabled("%s", sCopied < 0 ? "No copy of the save file could be made. Changes stay once you save in the game." : "Changes stay once you save in the game. Copying boxes from a DS game replaces them all.");
   if (dirty && !ImGui::IsAnyItemActive()) put(); // not at each step of a slider
 }
+static void unlock_page(float height) {
+  if (!team_ready()) { ImGui::TextWrapped("Here you can unlock everything in the game. Load your save first, then open this page again."); return; }
+  static bool ending = true, sure; static int done;
+  ImGui::TextWrapped("This opens all colosseums and gives you all passes and all clothes, those of the shop too. Every colosseum counts as won once, so that you can choose the battle style. Your Pok\u00e9mon and the passes you already use stay as they are.");
+  ImGui::Spacing();
+  ImGui::Checkbox("Also what comes after the credits", &ending);
+  ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+  ImGui::TextWrapped("Some colosseums then have their later, harder battles in place of the first ones, and the ending will not play.");
+  ImGui::PopStyleColor();
+  ImGui::Spacing();
+  if (!sure) { if (ImGui::Button("Unlock everything")) { sure = true; done = 0; } }
+  else {
+    ImGui::TextUnformatted("This cannot be undone once you save in the game. Go on?");
+    if (ImGui::Button("Yes, unlock")) { copy_save(); done = save_unlock(ending) ? 1 : -1; sure = false; }
+    ImGui::SameLine(); if (ImGui::Button("No")) sure = false;
+  }
+  if (done) ImGui::TextWrapped("%s", done < 0 ? "That did not work." : sCopied > 0 ? "Done. It stays once you save in the game. A copy of the save file from before is in the folder before-box-changes."
+                                                                                 : "Done. It stays once you save in the game. No copy of the save file could be made.");
+}
+static void unlock(const ModPage* p) {
+  ImGui::SetAllocatorFunctions(p->alloc, p->free, p->user);
+  ImGui::SetCurrentContext(static_cast<ImGuiContext*>(p->context));
+  unlock_page(p->height);
+}
 static void boxes(const ModPage* p) {
   ImGui::SetAllocatorFunctions(p->alloc, p->free, p->user);
   ImGui::SetCurrentContext(static_cast<ImGuiContext*>(p->context));
@@ -438,5 +465,6 @@ extern "C" __attribute__((visibility("default"))) int pbr_mod_start(const ModApi
   api->on_passes(team_passes);
   api->add_page("Teams", page);
   api->add_page("Boxes", boxes);
+  api->add_page("Unlock", unlock);
   return 1;
 }

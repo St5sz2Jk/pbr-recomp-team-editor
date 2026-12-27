@@ -5,6 +5,7 @@
 #include ".unsorted/800E4234.hpp"
 #include ".unsorted/8038F1CC.hpp"
 #include ".unsorted/80249D38.hpp"
+#include ".unsorted/80131CF0.hpp"
 #include ".unsorted/80162784.hpp"
 #include ".unsorted/80176EB4.hpp"
 #include "ds/convert_save.hpp"
@@ -589,5 +590,28 @@ int box_take_back(void) {
     if (!isEmpty(mon) && !isEmpty(sBefore.mon.boxMon())) changePasses(sBefore.box, sBefore.place, mon, sBefore.mon.boxMon());
     *reinterpret_cast<Unk80058EA0_1FC_00 *>(mon) = sBefore.mon;
     sBefore.save = NULL;
+    return 1;
+}
+
+// Everything the game gives for its battles or sells, with the functions that it uses itself
+int save_unlock(int ending) {
+    if (!team_ready()) return 0;
+    #define AT_LEAST(variable, number) if (fn_80162A90(variable) < (number)) fn_80162940(variable, number, TRUE)
+    for (int i = 0x2D; i <= 0x36; i++) AT_LEAST(i, 1);   // the colosseums
+    for (int i = 0x24B; i <= 0x250; i++) AT_LEAST(i, 2); // the news that they opened
+    static const u8 levels[][2] = {{0x43, 1}, {0x45, 1}, {0x47, 1}, {0x4A, 2}, {0x4E, 2}, {0x4C, 2}, {0x50, 2}}; // where these begin
+    for (int i = 0; i < 7; i++) AT_LEAST(levels[i][0], levels[i][1]);
+    for (int i = 1; i <= 0x36; i++) fn_801371A8(i);      // the passes; it leaves alone those in use
+    for (int i = 1; i <= 16; i++) fn_80136604(i);        // the clothes that are rewards
+    for (int i = 0x20D; i <= 0x248; i++) AT_LEAST(i, 1); // what the shop has to offer
+    fn_80137448();
+    for (int column = 0; column < 10; column++) {
+        for (int i = 0, count = fn_800E8AA0(column); i < count; i++) fn_800E9330(column, i); // as if bought
+    }
+    for (int i = 0x19; i <= 0x21; i++) AT_LEAST(i, 1);   // a first win in each: most have their second battle style only then
+    if (ending) {
+        AT_LEAST(0x39, 1);
+        AT_LEAST(0x249, 7); // the sets won in Stargazer Colosseum; one more than these can be chosen, and there are eight
+    }
     return 1;
 }

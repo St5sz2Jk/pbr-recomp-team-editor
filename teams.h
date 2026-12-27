@@ -38,5 +38,6 @@ int box_nickname(int box, int place, char* text, int size);                  // 
 void box_owner(int box, int place, char* text, int size);                    // its original trainer
 int box_write(int box, int place, const TeamMon* mon, const char* nickname); // what is the same stays; a new one if the place is empty. 0 = not possible
 void box_remove(int box, int place);
+int save_unlock(int ending);                                                 // all colosseums, passes and clothes. ending: also what comes after the credits. 0 = not possible
 int box_take_back(void);                                                     // the last change of a place; 0 = there is none
 }
