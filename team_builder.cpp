@@ -5,6 +5,9 @@
 #include ".unsorted/800E4234.hpp"
 #include ".unsorted/8038F1CC.hpp"
 #include ".unsorted/80249D38.hpp"
+#include ".unsorted/80162784.hpp"
+#include ".unsorted/80176EB4.hpp"
+#include "ds/convert_save.hpp"
 #include "ds/pokemon.hpp"
 #include <string.h>
 
@@ -127,9 +130,10 @@ int team_form_text(int species, int form, char *text, int size) {
 
 void team_species(int species, int form, TeamSpecies *info) {
     memset(info, 0, sizeof(*info));
-    Unk80391858 *row = isSpecies(species) ? lbl_8063CE34.speciesData.fn_80391858(Pokemon_GetFormNarcIndex(species, form)) : NULL;
+    const int number = isSpecies(species) ? Pokemon_GetFormNarcIndex(species, form) : 0;
+    Unk80391858 *row = number ? lbl_8063CE34.speciesData.fn_80391858(number) : NULL;
     if (!row) return;
-    for (int i = 0; i < 2; i++) { info->types[i] = row->types[i]; info->abilities[i] = row->abilities[i]; }
+    for (int i = 0; i < 2; i++) { info->types[i] = row->types[i]; info->abilities[i] = i ? lbl_8063CE34.speciesData.fn_80391DB8(number) : lbl_8063CE34.speciesData.fn_80391D84(number); }
     const int base[6] = {row->baseHP, row->baseAttack, row->baseDefense, row->baseSpeed, row->baseSpAttack, row->baseSpDefense};
     memcpy(info->base, base, sizeof(base));
     info->female = row->genderRatio;
@@ -189,10 +193,10 @@ void team_original(int pass, int slot, TeamMon *t) {
     for (int i = 0; i < 6; i++) { t->iv[i] = value(mon, kIVs[i]); t->ev[i] = value(mon, kEVs[i]); }
 }
 
-// The number that decides nature, gender, letter and colors. The same team always gets the same one.
-static u32 personality(const TeamMon &t, u32 trainer, int female) {
+// The number that decides nature, gender, letter and colors. The same team always gets the same one; salt: for others of the same kind
+static u32 personality(const TeamMon &t, u32 trainer, int female, u32 salt) {
     const u32 other = (trainer >> 16 ^ trainer) & 0xFFFF;
-    u32 seed = t.species * 2654435761u ^ t.nature;
+    u32 seed = t.species * 2654435761u ^ t.nature ^ salt * 0x9E3779B1u;
     u32 any = 0;
     for (u32 i = 0; i < 2000000; i++) {
         seed = seed * 1103515245 + 12345;
@@ -212,8 +216,9 @@ static void set(Pokemon *mon, u32 what, u32 number) { Pokemon_SetValue(mon, what
 static int within(int v, int least, int most) { return v < least ? least : v > most ? most : v; }
 
 // Returns false if the game does not have this Pokemon
-static bool build(BoxPokemon *to, BoxPokemon *original, const TeamMon &t) {
-    if (!isSpecies(t.species)) return false;
+static bool build(BoxPokemon *to, BoxPokemon *original, const TeamMon &t, u32 salt = 0) {
+    char known[64];
+    if (!team_text(TEAM_SPECIES, t.species, known, sizeof(known))) return false;
     static Pokemon mon;
     TeamSpecies info;
     TeamMon use = t;
@@ -221,7 +226,7 @@ static bool build(BoxPokemon *to, BoxPokemon *original, const TeamMon &t) {
     team_species(t.species, use.form, &info);
     use.nature = within(t.nature, 0, 24);
     const u32 trainer = value(original, MON_DATA_OT_ID);
-    Pokemon_InitWith(&mon, t.species, within(t.level, 1, 100), 31, TRUE, personality(use, trainer, info.female), 1, trainer);
+    Pokemon_InitWith(&mon, t.species, within(t.level, 1, 100), 31, TRUE, personality(use, trainer, info.female, salt), 1, trainer);
     set(&mon, MON_DATA_FORM, use.form);
     set(&mon, MON_DATA_ABILITY, t.ability > 0 && t.ability < team_count(TEAM_ABILITY) ? t.ability : info.abilities[0]);
     int count = 0;
@@ -355,4 +360,234 @@ int team_made(int pass, void *made) {
     memcpy(sOriginals[pass], team, sizeof(sOriginals[pass]));
     sKnown[pass] = true;
     return fill(pass, team);
+}
+
+// --- the storage ---
+static u32 sCount; // of the Pokemon made for the boxes, so that no two are the same
+static struct { Unk8015F6E0 *save; int box, place; Unk80058EA0_1FC_00 mon; } sBefore; // the last change
+static Unk8015F6E0 *save() { return lbl_8047D604._00 ? fn_8015F6E0() : NULL; }
+static BoxPokemon *boxMon(int box, int place) {
+    return save() && box >= 0 && box < MAX_PC_BOXES && place >= 0 && place < BOX_PLACES ? save()->_005f8[box * BOX_PLACES + place].boxMon() : NULL;
+}
+static void set(BoxPokemon *mon, u32 what, u32 number) { BoxPokemon_SetValue(mon, what, &number); }
+
+static int dsText(const u16 *from, char *text, int size) { // a text with the characters of the DS as UTF-8
+    u16 wide[64];
+    fn_80177080(wide, from, 64);
+    char *to = text, *end = text + size - 4;
+    for (int i = 0; i < 64 && wide[i] && wide[i] != 0xFFFF && to < end; i++) {
+        const u32 c = wide[i];
+        if (c < 0x80) *to++ = c;
+        else if (c < 0x800) { *to++ = 0xC0 | c >> 6; *to++ = 0x80 | (c & 63); }
+        else { *to++ = 0xE0 | c >> 12; *to++ = 0x80 | (c >> 6 & 63); *to++ = 0x80 | (c & 63); }
+    }
+    *to = 0;
+    return to > text;
+}
+static void toDs(const u16 *wide, u16 *to, int length) { // at most length characters, and the end
+    u16 part[32];
+    int n = 0;
+    for (; n < length && wide[n] && wide[n] != 0xFFFF; n++) part[n] = wide[n];
+    part[n] = 0;
+    fn_80176EB4(to, part, length + 1);
+}
+
+int box_count(void) { return save() ? MAX_PC_BOXES : 0; }
+int box_name(int box, char *text, int size) {
+    *text = 0;
+    if (!save() || box < 0 || box >= MAX_PC_BOXES) return 0;
+    const u16 *name = save()->_582f4[box]; // this one is in Unicode already
+    char *to = text;
+    for (int i = 0; i < PC_BOX_NAME_LEN && name[i] && name[i] != 0xFFFF && to < text + size - 4; i++) {
+        const u32 c = name[i];
+        if (c < 0x80) *to++ = c;
+        else if (c < 0x800) { *to++ = 0xC0 | c >> 6; *to++ = 0x80 | (c & 63); }
+        else { *to++ = 0xE0 | c >> 12; *to++ = 0x80 | (c >> 6 & 63); *to++ = 0x80 | (c & 63); }
+    }
+    *to = 0;
+    return to > text;
+}
+
+static void readMon(BoxPokemon *mon, TeamMon *t) {
+    memset(t, 0, sizeof(*t));
+    t->species = value(mon, MON_DATA_SPECIES); t->form = value(mon, MON_DATA_FORM); t->level = value(mon, MON_DATA_LEVEL);
+    if (t->species == SPECIES_UNOWN) t->form = Pokemon_GetUnownLetterOf(value(mon, MON_DATA_PERSONALITY));
+    t->gender = BoxPokemon_GetGender(mon); t->shiny = BoxPokemon_IsShiny(mon) != 0; t->nature = BoxPokemon_GetNature(mon);
+    t->ability = value(mon, MON_DATA_ABILITY); t->item = value(mon, MON_DATA_HELD_ITEM);
+    for (int i = 0, n = 0; i < 4; i++) if (const int move = value(mon, MON_DATA_MOVE1 + i)) t->moves[n++] = move;
+    for (int i = 0; i < 6; i++) { t->iv[i] = value(mon, kIVs[i]); t->ev[i] = value(mon, kEVs[i]); }
+}
+
+static bool isEmpty(const BoxPokemon *mon) {
+    const u8 *b = reinterpret_cast<const u8 *>(mon);
+    for (u32 i = 0; i < sizeof(Unk80058EA0_1FC_00); i++) if (b[i]) return false;
+    return true;
+}
+int box_read(int box, int place, TeamMon *t) {
+    BoxPokemon *mon = boxMon(box, place);
+    memset(t, 0, sizeof(*t));
+    if (!mon || isEmpty(mon)) return BOX_EMPTY;
+    const int species = value(mon, MON_DATA_SPECIES);
+    if (value(mon, MON_DATA_CHECKSUM_FAILED)) return BOX_STRANGE;
+    if (!species) return BOX_EMPTY;
+    if (value(mon, MON_DATA_SANITY_IS_EGG)) return BOX_EGG;
+    if (!isSpecies(species)) return BOX_STRANGE;
+    readMon(mon, t);
+    return BOX_MON;
+}
+
+int box_nickname(int box, int place, char *text, int size) {
+    BoxPokemon *mon = boxMon(box, place);
+    *text = 0;
+    if (!mon || !value(mon, MON_DATA_SPECIES) || !value(mon, MON_DATA_HAS_NICKNAME)) return 0;
+    u16 name[32];
+    BoxPokemon_GetValue(mon, MON_DATA_NICKNAME, name);
+    return dsText(name, text, size);
+}
+void box_owner(int box, int place, char *text, int size) {
+    BoxPokemon *mon = boxMon(box, place);
+    *text = 0;
+    if (!mon || !value(mon, MON_DATA_SPECIES)) return;
+    u16 name[32];
+    BoxPokemon_GetValue(mon, MON_DATA_OT_NAME, name);
+    dsText(name, text, size);
+}
+
+static void setNickname(BoxPokemon *mon, const char *text) { // empty: the name of the species
+    u16 wide[MON_NAME_LEN + 1], name[MON_NAME_LEN + 2];
+    int n = 0;
+    for (const u8 *c = reinterpret_cast<const u8 *>(text); *c && n < MON_NAME_LEN;) {
+        u32 u = *c++;
+        if (u >= 0xE0 && c[0] && c[1]) { u = (u & 15) << 12 | (c[0] & 63) << 6 | (c[1] & 63); c += 2; }
+        else if (u >= 0xC0 && c[0]) { u = (u & 31) << 6 | (c[0] & 63); c++; }
+        wide[n++] = u;
+    }
+    wide[n] = 0;
+    if (!n) { fn_80057450(mon); set(mon, MON_DATA_HAS_NICKNAME, 0); return; }
+    toDs(wide, name, MON_NAME_LEN);
+    BoxPokemon_SetValue(mon, MON_DATA_NICKNAME, name);
+    set(mon, MON_DATA_HAS_NICKNAME, 1);
+}
+
+// A battle pass has a copy of its Pokemon: give it the changed one too. now = NULL: it is in no box any more
+static void changePasses(int box, int place, BoxPokemon *before, BoxPokemon *now) {
+    const u32 number = value(before, MON_DATA_PERSONALITY), trainer = value(before, MON_DATA_OT_ID);
+    for (int k = 0; k < 2 * TEAM_PASSES * TEAM_SIZE; k++) {
+        const int p = k / TEAM_SIZE % TEAM_PASSES, i = k % TEAM_SIZE;
+        if (k >= TEAM_PASSES * TEAM_SIZE && !sKept[sSave].known) break;
+        Unk80058EA0_1FC *mon = k < TEAM_PASSES * TEAM_SIZE ? &lbl_8047D604._00[p]._1fc[i] : &sKept[sSave].mons[p][i];
+        if (mon->_8a_3_0 == MADE || !mon->_8a_7 || mon->_88 != box + 1 || mon->_89 != place) continue;
+        if (value(mon->boxMon(), MON_DATA_PERSONALITY) != number || value(mon->boxMon(), MON_DATA_OT_ID) != trainer) continue;
+        if (now) BoxPokemon_Copy(now, mon->boxMon());
+        else mon->_88 = mon->_89 = -1;
+    }
+}
+
+enum { LINKED_TRAINER = 9, LINKED_GAME = 0x19B }; // variables of the save: the trainer of the DS game that the storage is from. 0 = none, then the game does not open the boxes
+static void owner(BoxPokemon *mon) { // the trainer of a new one: the player
+    u16 name[TRAINER_NAME_LEN + 2];
+    u32 id = fn_80162A90(LINKED_TRAINER);
+    const bool linked = id != 0;
+    const u16 *own = linked && save()->_585c4[0] ? save()->_585c4 : save()->_00010._00;
+    if (!linked) {
+        id = 2166136261u;
+        for (int i = 0; i < 16 && own[i]; i++) id = (id ^ own[i]) * 16777619u;
+        if (!id) id = 1;
+        fn_80162940(LINKED_TRAINER, id, TRUE);
+        if (!fn_80162A90(LINKED_GAME)) fn_80162940(LINKED_GAME, 1, TRUE);
+        for (int i = 0; i < MAX_PC_BOXES; i++) { // the DS game would have named them
+            char text[16];
+            if (save()->_582f4[i][0]) continue;
+            snprintf(text, sizeof(text), "BOX %d", i + 1);
+            for (int k = 0; k < 16 && (k == 0 || text[k - 1]); k++) save()->_582f4[i][k] = text[k];
+        }
+        if (!save()->_585c4[0]) for (int i = 0; i < TRAINER_NAME_LEN; i++) save()->_585c4[i] = own[i];
+    }
+    toDs(own, name, TRAINER_NAME_LEN);
+    set(mon, MON_DATA_OT_ID, id);
+    if (own[0]) BoxPokemon_SetValue(mon, MON_DATA_OT_NAME, name);
+}
+
+static void sameAs(BoxPokemon *to, BoxPokemon *from) { // after building one anew: what the page does not show
+    static const u8 parts[][2] = {{MON_DATA_FRIENDSHIP, MON_DATA_FRIENDSHIP}, {MON_DATA_MARKINGS, MON_DATA_LANGUAGE}, {MON_DATA_COOL, MON_DATA_UNUSED_RIBBON_53},
+        {MON_DATA_COOL_RIBBON, MON_DATA_FATEFUL_ENCOUNTER}, {MON_DATA_MET_GAME, MON_DATA_UNUSED_RIBBON_142}, {MON_DATA_EGG_YEAR, MON_DATA_MET_TERRAIN}};
+    for (u32 k = 0; k < sizeof(parts) / sizeof(*parts); k++) for (u32 what = parts[k][0]; what <= parts[k][1]; what++) set(to, what, value(from, what));
+    for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) {
+        const u32 move = value(to, MON_DATA_MOVE1 + i);
+        if (move && value(from, MON_DATA_MOVE1 + k) == move) set(to, MON_DATA_MOVE1_PP_UPS + i, value(from, MON_DATA_MOVE1_PP_UPS + k));
+    }
+    fn_8005732C(to); // all PP, as after a copy from a DS game
+}
+
+int box_write(int box, int place, const TeamMon *t, const char *nickname) {
+    BoxPokemon *mon = boxMon(box, place);
+    TeamMon old;
+    if (!mon || !isSpecies(t->species)) return 0;
+    const int what = box_read(box, place, &old);
+    if (what != BOX_MON && what != BOX_EMPTY) return 0;
+    Unk80058EA0_1FC_00 now;
+    TeamSpecies info;
+    team_species(t->species, t->form, &info);
+    const bool unown = t->species == SPECIES_UNOWN;
+    bool anew = what == BOX_EMPTY || t->species != old.species || t->nature != old.nature || (t->shiny != 0) != (old.shiny != 0) || (unown && t->form != old.form);
+    if (info.female > 0 && info.female < 254 && t->gender != old.gender) anew = true;
+    if (anew) {
+        BoxPokemon *from = mon;
+        Unk80058EA0_1FC_00 trainer;
+        if (what == BOX_EMPTY) {
+            if (!sKnown[0]) return 0;
+            trainer = sOriginals[0][0]._00;
+            owner(trainer.boxMon());
+            from = trainer.boxMon();
+        }
+        if (!build(now.boxMon(), from, *t, (box * BOX_PLACES + place + 1) * 1024 + ++sCount)) return 0;
+        if (what == BOX_MON) sameAs(now.boxMon(), mon);
+    } else {
+        now = *reinterpret_cast<Unk80058EA0_1FC_00 *>(mon);
+        BoxPokemon *to = now.boxMon();
+        if (t->form != old.form && !unown) set(to, MON_DATA_FORM, hasForm(t->species, t->form) ? t->form : 0);
+        if (t->level != old.level) set(to, MON_DATA_EXPERIENCE, Pokemon_GetSpeciesBaseExpAt(t->species, within(t->level, 1, 100)));
+        if (t->ability != old.ability) set(to, MON_DATA_ABILITY, t->ability > 0 && t->ability < team_count(TEAM_ABILITY) ? t->ability : info.abilities[0]);
+        if (t->item != old.item) set(to, MON_DATA_HELD_ITEM, t->item > 0 && t->item < team_count(TEAM_ITEM) ? t->item : 0);
+        for (int i = 0; i < 6; i++) if (t->iv[i] != old.iv[i]) set(to, kIVs[i], within(t->iv[i], 0, 31));
+        int sum = 0;
+        for (int i = 0; i < 6; i++) sum += within(t->ev[i], 0, 255);
+        for (int i = 0; i < 6; i++) if (t->ev[i] != old.ev[i] && (sum <= MAX_EVS_ALL_STATS || t->ev[i] < old.ev[i])) set(to, kEVs[i], within(t->ev[i], 0, 255));
+        if (memcmp(t->moves, old.moves, sizeof(old.moves)) != 0) {
+            int moves[4] = {0, 0, 0, 0}, count = 0;
+            for (int i = 0; i < 4; i++) {
+                TeamMove move;
+                team_move(t->moves[i], &move);
+                if (move.pp) moves[count++] = t->moves[i];
+            }
+            if (!count) moves[0] = 33; // Tackle
+            for (int i = 0; i < 4; i++) if ((int)value(to, MON_DATA_MOVE1 + i) != moves[i]) BoxPokemon_SetMoveSlot(to, moves[i], i);
+        }
+    }
+    char name[64];
+    const bool named = what == BOX_MON && box_nickname(box, place, name, sizeof(name));
+    if (nickname && *nickname && (anew || !named || strcmp(name, nickname) != 0)) setNickname(now.boxMon(), nickname);
+    else if ((!nickname || !*nickname) && (named || anew)) setNickname(now.boxMon(), "");
+    sBefore.save = save(); sBefore.box = box; sBefore.place = place; sBefore.mon = *reinterpret_cast<Unk80058EA0_1FC_00 *>(mon);
+    if (what == BOX_MON) changePasses(box, place, mon, now.boxMon());
+    *reinterpret_cast<Unk80058EA0_1FC_00 *>(mon) = now;
+    return 1;
+}
+
+void box_remove(int box, int place) {
+    TeamMon t;
+    if (box_read(box, place, &t) != BOX_MON) return;
+    BoxPokemon *mon = boxMon(box, place);
+    sBefore.save = save(); sBefore.box = box; sBefore.place = place; sBefore.mon = *reinterpret_cast<Unk80058EA0_1FC_00 *>(mon);
+    changePasses(box, place, mon, NULL);
+    memset(mon, 0, sizeof(Unk80058EA0_1FC_00));
+}
+
+int box_take_back(void) {
+    BoxPokemon *mon = sBefore.save && sBefore.save == save() ? boxMon(sBefore.box, sBefore.place) : NULL;
+    if (!mon) return 0;
+    if (!isEmpty(mon) && !isEmpty(sBefore.mon.boxMon())) changePasses(sBefore.box, sBefore.place, mon, sBefore.mon.boxMon());
+    *reinterpret_cast<Unk80058EA0_1FC_00 *>(mon) = sBefore.mon;
+    sBefore.save = NULL;
+    return 1;
 }

@@ -28,4 +28,15 @@ int team_forms(int species, int* forms, int most);  // the numbers of the forms 
 int team_form_text(int species, int form, char* text, int size); // UTF-8; 0 = it has no other forms
 void team_move(int move, TeamMove* info);
 int team_learns(int species, int form, int move);             // by itself, as an earlier evolution or from a machine
+// The Pokemon storage of the save in play: boxes from 0 on with 30 places. A change is in the save file once the game saves.
+enum { BOX_PLACES = 30 };
+enum BoxPlace { BOX_EMPTY, BOX_MON, BOX_EGG, BOX_STRANGE };                  // strange: not to be read or not in this game, so it stays as it is
+int box_count(void);
+int box_name(int box, char* text, int size);                                 // UTF-8; 0 = it has none
+int box_read(int box, int place, TeamMon* mon);                              // returns a BoxPlace; the moves stand at the front
+int box_nickname(int box, int place, char* text, int size);                  // UTF-8; 0 = it has none
+void box_owner(int box, int place, char* text, int size);                    // its original trainer
+int box_write(int box, int place, const TeamMon* mon, const char* nickname); // what is the same stays; a new one if the place is empty. 0 = not possible
+void box_remove(int box, int place);
+int box_take_back(void);                                                     // the last change of a place; 0 = there is none
 }

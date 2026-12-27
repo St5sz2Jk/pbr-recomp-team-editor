@@ -6,6 +6,8 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <vector>
@@ -168,6 +170,80 @@ void keep(TeamMon& m) { // after a new form of other values: the moves that it s
   std::fill(m.moves, m.moves + 4, 0); count = 0;
   for (int n : old.moves) if (n && team_learns(m.species, m.form, n)) m.moves[count++] = n;
 }
+// The fields of one Pokemon; returns whether something changed. named: its nickname, which goes with another species
+bool edit(TeamMon& m, float height, char* named) {
+  bool changed = false;
+  TeamSpecies s; team_species(m.species, m.form, &s);
+  const float field = height * 9.2f, column = height * 13.6f;
+  auto caption = [&](const char* c) { ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(c); ImGui::SameLine(height * 4); };
+  auto second = [&](const char* c) { ImGui::SameLine(column); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(c); ImGui::SameLine(column + height * 3); };
+  caption("Pok\u00e9mon");
+  if (pick("species", name(TEAM_SPECIES, m.species, m.species ? "(not in the game)" : "-"), TEAM_SPECIES, m.species, field, height, nullptr, nullptr, {}, about_species)) { m.form = 0; fit(m); changed = true; if (named) *named = 0; }
+  if (!m.species) return changed;
+  second("Level"); ImGui::SetNextItemWidth(-1);
+  if (ImGui::SliderInt("##level", &m.level, 1, 100, "%d", ImGuiSliderFlags_AlwaysClamp)) changed = true;
+  caption("Ability");
+  const int ability = m.ability ? m.ability : s.abilities[0]; // 0 = its first one
+  if (pick("ability", name(TEAM_ABILITY, ability, "-"), TEAM_ABILITY, m.ability, field, height, nullptr, "Only its own", [&](int n) { return n && (n == s.abilities[0] || n == s.abilities[1]); }, {})) changed = true;
+  hint(text(TEAM_ABILITY_ABOUT, ability), height);
+  second("Item");
+  if (pick("item", name(TEAM_ITEM, m.item, "-"), TEAM_ITEM, m.item, -1, height, "None", nullptr, {}, {})) changed = true;
+  caption("Nature");
+  if (pick("nature", name(TEAM_NATURE, m.nature, "-"), TEAM_NATURE, m.nature, field, height, nullptr, nullptr, {}, about_nature)) changed = true;
+  hint(about_nature(m.nature), height);
+  second("Gender");
+  if (s.female == 0 || s.female >= 254) { ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", s.female == 255 ? "None" : s.female == 254 ? "Female" : "Male"); }
+  else { int g = m.gender == 1; if (ImGui::RadioButton("Male", &g, 0)) { m.gender = 0; changed = true; } ImGui::SameLine(); if (ImGui::RadioButton("Female", &g, 1)) { m.gender = 1; changed = true; } }
+  bool shiny = m.shiny;
+  caption("Shiny"); if (ImGui::Checkbox("##shiny", &shiny)) { m.shiny = shiny; changed = true; }
+  int forms[40]; char form[64];
+  if (const int count = team_forms(m.species, forms, 40); count > 1) {
+    team_form_text(m.species, m.form, form, sizeof(form)); second("Form"); ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##form", form)) {
+      for (int i = 0; i < count; i++) {
+        team_form_text(m.species, forms[i], form, sizeof(form));
+        if (!ImGui::Selectable(form, m.form == forms[i]) || m.form == forms[i]) continue;
+        TeamSpecies now; team_species(m.species, forms[i], &now);
+        const bool other = memcmp(&now, &s, sizeof(s)); // of the same values: only the looks change
+        m.form = forms[i]; if (other) keep(m);
+        changed = true;
+      }
+      ImGui::EndCombo();
+    }
+  }
+  ImGui::Separator();
+  for (int i = 0; i < 4; i++) {
+    char c[16]; snprintf(c, sizeof(c), "Move %d", i + 1);
+    caption(c);
+    int move = m.moves[i];
+    if (pick(c, name(TEAM_MOVE, move, move ? "(not in the game)" : "-"), TEAM_MOVE, move, field, height, "None", "Only moves it learns", [&](int n) { return team_learns(m.species, m.form, n); }, about_move)) {
+      for (int k = 0; k < 4; k++) if (k != i && move && m.moves[k] == move) m.moves[k] = m.moves[i]; // the two change places
+      m.moves[i] = move; changed = true;
+    }
+    hint(text(TEAM_MOVE_ABOUT, m.moves[i]), height);
+    if (m.moves[i]) { ImGui::SameLine(); ImGui::TextDisabled("%s", about_move(m.moves[i]).c_str()); }
+  }
+  ImGui::Separator();
+  if (ImGui::BeginTable("stats", 4, ImGuiTableFlags_SizingFixedFit)) {
+    const int used = m.ev[0] + m.ev[1] + m.ev[2] + m.ev[3] + m.ev[4] + m.ev[5];
+    char points[48]; snprintf(points, sizeof(points), "EVs (training), %d left", 510 - used);
+    ImGui::TableSetupColumn("", 0, height * 3.5f); ImGui::TableSetupColumn("Stat", 0, height * 2.2f); ImGui::TableSetupColumn(points, 0, height * 10.5f); ImGui::TableSetupColumn("IVs (0 to 31)", 0, height * 7.5f);
+    ImGui::TableHeadersRow();
+    for (int i = 0; i < 6; i++) {
+      ImGui::PushID(i); ImGui::TableNextRow();
+      ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(kStats[i]);
+      ImGui::TableNextColumn(); ImGui::Text("%d", stat(m, s, i));
+      int ev = m.ev[i];
+      ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1);
+      if (ImGui::SliderInt("##ev", &ev, 0, 252, "%d", ImGuiSliderFlags_AlwaysClamp)) { m.ev[i] = std::min(ev, 510 - used + m.ev[i]); changed = true; }
+      ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1);
+      if (ImGui::SliderInt("##iv", &m.iv[i], 0, 31, "%d", ImGuiSliderFlags_AlwaysClamp)) changed = true;
+      ImGui::PopID();
+    }
+    ImGui::EndTable();
+  }
+  return changed;
+}
 }
 int pc_own_team(int pass, int slot, TeamMon* mon) {
   read();
@@ -224,74 +300,7 @@ static void teams_page(float height) {
   if (ImGui::BeginChild("mon", {0, tall})) {
     ImGui::PushID(pass * TEAM_SIZE + slot);
     TeamMon m = shown[slot];
-    TeamSpecies s; team_species(m.species, m.form, &s);
-    const float field = height * 9.2f, column = height * 13.6f;
-    auto caption = [&](const char* c) { ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(c); ImGui::SameLine(height * 4); };
-    auto second = [&](const char* c) { ImGui::SameLine(column); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(c); ImGui::SameLine(column + height * 3); };
-    caption("Pok\u00e9mon");
-    if (pick("species", name(TEAM_SPECIES, m.species, m.species ? "(not in the game)" : "-"), TEAM_SPECIES, m.species, field, height, nullptr, nullptr, {}, about_species)) { m.form = 0; fit(m); changed = true; }
-    second("Level"); ImGui::SetNextItemWidth(-1);
-    if (ImGui::SliderInt("##level", &m.level, 1, 100, "%d", ImGuiSliderFlags_AlwaysClamp)) changed = true;
-    caption("Ability");
-    const int ability = m.ability ? m.ability : s.abilities[0]; // 0 = its first one
-    if (pick("ability", name(TEAM_ABILITY, ability, "-"), TEAM_ABILITY, m.ability, field, height, nullptr, "Only its own", [&](int n) { return n == s.abilities[0] || n == s.abilities[1]; }, {})) changed = true;
-    hint(text(TEAM_ABILITY_ABOUT, ability), height);
-    second("Item");
-    if (pick("item", name(TEAM_ITEM, m.item, "-"), TEAM_ITEM, m.item, -1, height, "None", nullptr, {}, {})) changed = true;
-    caption("Nature");
-    if (pick("nature", name(TEAM_NATURE, m.nature, "-"), TEAM_NATURE, m.nature, field, height, nullptr, nullptr, {}, about_nature)) changed = true;
-    hint(about_nature(m.nature), height);
-    second("Gender");
-    if (s.female == 0 || s.female >= 254) { ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", s.female == 255 ? "None" : s.female == 254 ? "Female" : "Male"); }
-    else { int g = m.gender == 1; if (ImGui::RadioButton("Male", &g, 0)) { m.gender = 0; changed = true; } ImGui::SameLine(); if (ImGui::RadioButton("Female", &g, 1)) { m.gender = 1; changed = true; } }
-    bool shiny = m.shiny;
-    caption("Shiny"); if (ImGui::Checkbox("##shiny", &shiny)) { m.shiny = shiny; changed = true; }
-    int forms[40]; char form[64];
-    if (const int count = team_forms(m.species, forms, 40); count > 1) {
-      team_form_text(m.species, m.form, form, sizeof(form)); second("Form"); ImGui::SetNextItemWidth(-1);
-      if (ImGui::BeginCombo("##form", form)) {
-        for (int i = 0; i < count; i++) {
-          team_form_text(m.species, forms[i], form, sizeof(form));
-          if (!ImGui::Selectable(form, m.form == forms[i]) || m.form == forms[i]) continue;
-          TeamSpecies now; team_species(m.species, forms[i], &now);
-          const bool other = memcmp(&now, &s, sizeof(s)); // of the same values: only the looks change
-          m.form = forms[i]; if (other) keep(m);
-          changed = true;
-        }
-        ImGui::EndCombo();
-      }
-    }
-    ImGui::Separator();
-    for (int i = 0; i < 4; i++) {
-      char c[16]; snprintf(c, sizeof(c), "Move %d", i + 1);
-      caption(c);
-      int move = m.moves[i];
-      if (pick(c, name(TEAM_MOVE, move, move ? "(not in the game)" : "-"), TEAM_MOVE, move, field, height, "None", "Only moves it learns", [&](int n) { return team_learns(m.species, m.form, n); }, about_move)) {
-        for (int k = 0; k < 4; k++) if (k != i && move && m.moves[k] == move) m.moves[k] = m.moves[i]; // the two change places
-        m.moves[i] = move; changed = true;
-      }
-      hint(text(TEAM_MOVE_ABOUT, m.moves[i]), height);
-      if (m.moves[i]) { ImGui::SameLine(); ImGui::TextDisabled("%s", about_move(m.moves[i]).c_str()); }
-    }
-    ImGui::Separator();
-    if (ImGui::BeginTable("stats", 4, ImGuiTableFlags_SizingFixedFit)) {
-      const int used = m.ev[0] + m.ev[1] + m.ev[2] + m.ev[3] + m.ev[4] + m.ev[5];
-      char points[48]; snprintf(points, sizeof(points), "EVs (training), %d left", 510 - used);
-      ImGui::TableSetupColumn("", 0, height * 3.5f); ImGui::TableSetupColumn("Stat", 0, height * 2.2f); ImGui::TableSetupColumn(points, 0, height * 10.5f); ImGui::TableSetupColumn("IVs (0 to 31)", 0, height * 7.5f);
-      ImGui::TableHeadersRow();
-      for (int i = 0; i < 6; i++) {
-        ImGui::PushID(i); ImGui::TableNextRow();
-        ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(kStats[i]);
-        ImGui::TableNextColumn(); ImGui::Text("%d", stat(m, s, i));
-        int ev = m.ev[i];
-        ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1);
-        if (ImGui::SliderInt("##ev", &ev, 0, 252, "%d", ImGuiSliderFlags_AlwaysClamp)) { m.ev[i] = std::min(ev, 510 - used + m.ev[i]); changed = true; }
-        ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1);
-        if (ImGui::SliderInt("##iv", &m.iv[i], 0, 31, "%d", ImGuiSliderFlags_AlwaysClamp)) changed = true;
-        ImGui::PopID();
-      }
-      ImGui::EndTable();
-    }
+    if (edit(m, height, nullptr)) changed = true;
     if (p.on) p.mons[slot] = m;
     ImGui::PopID();
   }
@@ -302,6 +311,115 @@ static void teams_page(float height) {
   if (changed) dirty[pass] = true;
   if (!ImGui::IsAnyItemActive()) // not at each step of a slider
     for (int i = 0; i < TEAM_PASSES; i++) if (dirty[i]) { dirty[i] = false; team_apply(i); write(); }
+}
+// The storage of the save. The page shows a copy of the chosen Pokemon; it goes back into its box when the player lets go of a field.
+static std::filesystem::path saves() {
+  if (const char* e = getenv("SAVE_DIR")) return e;
+#ifdef _WIN32
+  const char* e = getenv("APPDATA"); return std::filesystem::path(e ? e : "") / "pbr-port/storage";
+#elif defined(__APPLE__)
+  const char* e = getenv("HOME"); return std::filesystem::path(e ? e : "") / "Library/Application Support/pbr-port/storage";
+#else
+  if (const char* e = getenv("XDG_DATA_HOME")) return std::filesystem::path(e) / "pbr-port/storage";
+  const char* e = getenv("HOME"); return std::filesystem::path(e ? e : "") / ".local/share/pbr-port/storage";
+#endif
+}
+static int sCopied; // 1: there is a copy of the save file from before the first change since the start, -1: it did not work
+static void copy_save() {
+  namespace fs = std::filesystem;
+  if (sCopied) return;
+  sCopied = -1;
+  std::error_code e;
+  const fs::path to = saves() / "before-box-changes";
+  for (fs::recursive_directory_iterator i(saves() / "title", e), end; !e && i != end; i.increment(e)) {
+    if (i->path().filename() != "PbrSaveData") continue;
+    char when[40]; const time_t now = time(nullptr); strftime(when, sizeof(when), "PbrSaveData-%Y-%m-%d-%H%M%S", localtime(&now));
+    fs::create_directories(to, e);
+    if (fs::copy_file(i->path(), to / when, e)) sCopied = 1;
+    break;
+  }
+  std::vector<fs::path> old; // the ten latest stay
+  for (fs::directory_iterator i(to, e), end; !e && i != end; i.increment(e)) if (i->path().filename().string().starts_with("PbrSaveData-")) old.push_back(i->path());
+  std::sort(old.begin(), old.end());
+  for (size_t i = 0; i + 10 < old.size(); i++) fs::remove(old[i], e);
+}
+static void boxes_page(float height) {
+  if (!team_ready() || !box_count()) { ImGui::TextWrapped("Here you can change the Pok\u00e9mon in the boxes of your save. Load your save first, then open this page again."); return; }
+  static int box, place, key = -1; static TeamMon mon; static char nickname[48]; static bool dirty, back; static std::string note;
+  auto box_label = [&](int i) { char b[96]; if (!box_name(i, b, sizeof(b))) snprintf(b, sizeof(b), "Box %d", i + 1); return std::string(b); };
+  auto go = [&](int by) { box = (box + by + box_count()) % box_count(); };
+  if (ImGui::ArrowButton("##before", ImGuiDir_Left)) go(-1);
+  ImGui::SameLine(); ImGui::SetNextItemWidth(height * 6.5f);
+  if (ImGui::BeginCombo("##box", box_label(box).c_str(), ImGuiComboFlags_HeightLarge)) {
+    for (int i = 0; i < box_count(); i++) {
+      int n = 0; TeamMon t; for (int k = 0; k < BOX_PLACES; k++) n += box_read(i, k, &t) != BOX_EMPTY;
+      ImGui::PushID(i); if (ImGui::Selectable("##row", i == box)) box = i;
+      ImGui::SameLine(0, 0); ImGui::TextUnformatted(box_label(i).c_str()); ImGui::SameLine(height * 5); ImGui::TextDisabled("%d", n); ImGui::PopID();
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::SameLine(); if (ImGui::ArrowButton("##next", ImGuiDir_Right)) go(1);
+  auto put = [&] {
+    if (dirty && mon.species) { copy_save(); if (box_write(key / BOX_PLACES, key % BOX_PLACES, &mon, nickname)) { back = true; note.clear(); } }
+    dirty = false;
+  };
+  if (const int now = box * BOX_PLACES + place; now != key) { put(); key = now; }
+  TeamMon in; const int what = box_read(box, place, &in);
+  if (!dirty) { mon = in; box_nickname(box, place, nickname, sizeof(nickname)); }
+  ImGui::SameLine(0, height);
+  ImGui::BeginDisabled(what != BOX_MON);
+  if (ImGui::Button("Remove")) { copy_save(); note = name(TEAM_SPECIES, in.species, "It") + " is out of the box."; box_remove(box, place); back = true; dirty = false; }
+  ImGui::EndDisabled();
+  ImGui::SameLine(); ImGui::BeginDisabled(!back);
+  if (ImGui::Button("Undo")) { box_take_back(); back = false; dirty = false; note.clear(); }
+  ImGui::EndDisabled();
+  if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", note.c_str()); }
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {height * 0.4f, height * 0.07f});
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {height * 0.5f, height * 0.13f});
+  ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, {height * 0.2f, height * 0.04f});
+  const float tall = std::min(height * 19.3f, ImGui::GetIO().DisplaySize.y - height * 11.35f);
+  if (ImGui::BeginChild("box", {height * 8.2f, tall})) {
+    for (int i = 0; i < BOX_PLACES; i++) {
+      TeamMon t; const int is = box_read(box, i, &t);
+      ImGui::PushID(i);
+      if (ImGui::Selectable("##mon", i == place)) place = i;
+      ImGui::SameLine(height * 0.2f); ImGui::TextDisabled("%d", i + 1); ImGui::SameLine(height * 1.4f);
+      if (is == BOX_MON) { ImGui::TextUnformatted(name(TEAM_SPECIES, t.species, "?").c_str()); ImGui::SameLine(height * 6.2f); ImGui::TextDisabled("%d", t.level); }
+      else ImGui::TextDisabled("%s", is == BOX_EMPTY ? "-" : is == BOX_EGG ? "Egg" : "(not in the game)");
+      ImGui::PopID();
+    }
+  }
+  ImGui::EndChild();
+  ImGui::SameLine();
+  if (ImGui::BeginChild("mon", {0, tall}) && box * BOX_PLACES + place == key) {
+    ImGui::PushID(key);
+    if (what == BOX_EGG) ImGui::TextWrapped("An egg. It stays as it is.");
+    else if (what == BOX_STRANGE) ImGui::TextWrapped("This Pok\u00e9mon is not in the game as it is now, for example because a mod is off. It stays as it is.");
+    else {
+      if (!mon.species) {
+        ImGui::TextDisabled("An empty place. Choose a species to put a new one here.");
+        mon.level = 50; std::fill(mon.iv, mon.iv + 6, 31);
+      }
+      if (edit(mon, height, nickname)) dirty = true;
+      if (what == BOX_MON) {
+        ImGui::Separator();
+        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("Nickname"); ImGui::SameLine(height * 4); ImGui::SetNextItemWidth(height * 9.2f);
+        if (ImGui::InputTextWithHint("##nickname", "None", nickname, sizeof(nickname))) dirty = true;
+        char owner[48]; box_owner(box, place, owner, sizeof(owner));
+        ImGui::SameLine(); ImGui::TextDisabled("Trainer: %s", owner);
+      }
+    }
+    ImGui::PopID();
+  }
+  ImGui::EndChild();
+  ImGui::PopStyleVar(3);
+  ImGui::TextDisabled("%s", sCopied < 0 ? "No copy of the save file could be made. Changes stay once you save in the game." : "Changes stay once you save in the game. Copying boxes from a DS game replaces them all.");
+  if (dirty && !ImGui::IsAnyItemActive()) put(); // not at each step of a slider
+}
+static void boxes(const ModPage* p) {
+  ImGui::SetAllocatorFunctions(p->alloc, p->free, p->user);
+  ImGui::SetCurrentContext(static_cast<ImGuiContext*>(p->context));
+  boxes_page(p->height);
 }
 static void page(const ModPage* p) {
   ImGui::SetAllocatorFunctions(p->alloc, p->free, p->user);
@@ -319,5 +437,6 @@ extern "C" __attribute__((visibility("default"))) int pbr_mod_start(const ModApi
   api->on_rental_team(team_made);
   api->on_passes(team_passes);
   api->add_page("Teams", page);
+  api->add_page("Boxes", boxes);
   return 1;
 }
