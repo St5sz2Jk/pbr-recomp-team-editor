@@ -91,7 +91,7 @@ static int write(u32 id, char *text, int size) { // a sentence of the game as UT
     return to > text;
 }
 
-extern "C" int snprintf(char *, unsigned long, const char *, ...);
+extern "C" int snprintf(char *, __SIZE_TYPE__, const char *, ...);
 static int formsOfDisc(int species) {
     const int n = species == SPECIES_UNOWN ? 28 : isSpecies(species) && species < rows(lbl_8063CE34._04) ? lbl_8063CE34._04.fn_80390950(species) : 1;
     return n < 1 || n > 28 ? 1 : n;

@@ -9,7 +9,7 @@ It contains no data of the game. You need pbr-recomp with your own disc.
 2. Download `team-editor.zip` from the [releases](https://github.com/St5sz2Jk/pbr-recomp-team-editor/releases) and unpack it into the folder `mods` of pbr-recomp, so that there is `mods/Team editor/mod.ini`.
 3. Start the game, press F1, switch the mod on in the page Mods, and start the game again.
 
-The download is for Linux (x86-64). Mods with program code can do whatever a program can, so only use those you trust. The whole source of this one is here.
+The download is for Linux and Windows (x86-64). Mods with program code can do whatever a program can, so only use those you trust. The whole source of this one is here.
 
 ## Use
 ### Teams
@@ -41,6 +41,6 @@ Each button asks first, copies the save file as for the boxes, and changes your 
 Other records and most titles still have to be earned.
 
 ## Build
-Build pbr-recomp first, then `bash build.sh PATH_TO_PBR_RECOMP`. It also installs the mod there. `teams.cpp` is the page of the menu, `team_builder.cpp` makes the Pokémon with the game's own functions. Both use only the C++ standard library and [Dear ImGui](https://github.com/ocornut/imgui) (MIT license), which is built in. Other systems need their own build, `code/windows-x86_64.dll` for example; nobody has made one yet.
+Build pbr-recomp first, then `bash build.sh PATH_TO_PBR_RECOMP`. It also installs the mod there. `teams.cpp` is the page of the menu, `team_builder.cpp` makes the Pokémon with the game's own functions. Both use only the C++ standard library and [Dear ImGui](https://github.com/ocornut/imgui) (MIT license), which is built in. The mod is built for Linux, for Windows, or for both at once, whichever pbr-recomp is built in that folder.
 
 Not affiliated with Nintendo, The Pokémon Company or Genius Sonority.
