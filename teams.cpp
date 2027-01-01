@@ -170,6 +170,15 @@ void keep(TeamMon& m) { // after a new form of other values: the moves that it s
   std::fill(m.moves, m.moves + 4, 0); count = 0;
   for (int n : old.moves) if (n && team_learns(m.species, m.form, n)) m.moves[count++] = n;
 }
+// Type and power of Hidden Power, which come from the IVs, as the game works them out
+std::string hidden_power(const TeamMon& m) {
+  const int* iv = m.iv; // HP, attack, defense, speed, special attack, special defense, the order of the bits too
+  int kind = 0, strong = 0;
+  for (int i = 0; i < 6; i++) { kind |= (iv[i] & 1) << i; strong |= (iv[i] >> 1 & 1) << i; }
+  kind = kind * 15 / 63; strong = strong * 40 / 63 + 30;
+  kind += kind < 8 ? 1 : 2; // neither Normal nor ???
+  return std::string(type(kind)) + "\npower " + std::to_string(strong);
+}
 // The fields of one Pokemon; returns whether something changed. named: its nickname, which goes with another species
 bool edit(TeamMon& m, float height, char* named) {
   bool changed = false;
@@ -224,14 +233,18 @@ bool edit(TeamMon& m, float height, char* named) {
     if (m.moves[i]) { ImGui::SameLine(); ImGui::TextDisabled("%s", about_move(m.moves[i]).c_str()); }
   }
   ImGui::Separator();
-  if (ImGui::BeginTable("stats", 4, ImGuiTableFlags_SizingFixedFit)) {
+  if (ImGui::BeginTable("stats", 5, ImGuiTableFlags_SizingFixedFit)) {
     const int used = m.ev[0] + m.ev[1] + m.ev[2] + m.ev[3] + m.ev[4] + m.ev[5];
-    char points[48]; snprintf(points, sizeof(points), "EVs (training), %d left", 510 - used);
-    ImGui::TableSetupColumn("", 0, height * 3.5f); ImGui::TableSetupColumn("Stat", 0, height * 2.2f); ImGui::TableSetupColumn(points, 0, height * 10.5f); ImGui::TableSetupColumn("IVs", 0, height * 7.5f);
+    char points[48]; snprintf(points, sizeof(points), "EVs, %d left", 510 - used);
+    ImGui::TableSetupColumn("", 0, height * 3.5f); ImGui::TableSetupColumn("Stat", 0, height * 2.2f); ImGui::TableSetupColumn(points, 0, height * 7); ImGui::TableSetupColumn("IVs", 0, height * 5.7f); ImGui::TableSetupColumn("Hidden Power", 0, height * 5.3f);
     ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
-    for (int i = 0; i < 4; i++) { ImGui::TableNextColumn(); ImGui::TableHeader(ImGui::TableGetColumnName(i)); }
-    ImGui::SameLine(height * 1.8f);
-    if (ImGui::SmallButton("Max IVs")) { std::fill(m.iv, m.iv + 6, 31); changed = true; }
+    for (int i = 0; i < 5; i++) {
+      ImGui::TableNextColumn(); ImGui::TableHeader(ImGui::TableGetColumnName(i));
+      if (i != 3) continue;
+      ImGui::SameLine(height * 1.8f);
+      if (ImGui::SmallButton("Max IVs")) { std::fill(m.iv, m.iv + 6, 31); changed = true; }
+    }
+    const std::string power = hidden_power(m); const size_t cut = std::min(power.find('\n'), power.size()); // with the IVs beside it
     for (int i = 0; i < 6; i++) {
       ImGui::PushID(i); ImGui::TableNextRow();
       ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(kStats[i]);
@@ -241,6 +254,9 @@ bool edit(TeamMon& m, float height, char* named) {
       if (ImGui::SliderInt("##ev", &ev, 0, 252, "%d", ImGuiSliderFlags_AlwaysClamp)) { m.ev[i] = std::min(ev, 510 - used + m.ev[i]); changed = true; }
       ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1);
       if (ImGui::SliderInt("##iv", &m.iv[i], 0, 31, "%d", ImGuiSliderFlags_AlwaysClamp)) changed = true;
+      ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding();
+      if (i == 0) ImGui::TextUnformatted(power.substr(0, cut).c_str());
+      if (i == 1 && cut < power.size()) ImGui::TextDisabled("%s", power.c_str() + cut + 1);
       ImGui::PopID();
     }
     ImGui::EndTable();

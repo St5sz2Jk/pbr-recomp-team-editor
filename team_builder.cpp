@@ -65,7 +65,9 @@ int team_text(int what, int number, char *text, int size) {
         case TEAM_ITEM: if (number && lbl_8063CE34.itemData.fn_8038FD78(number)) id = lbl_8063CE34.itemData.fn_803900EC(number); break; // only those that do something when held
         case TEAM_NATURE: id = lbl_8041A98C[number]; break;
     }
-    return write(id, text, size);
+    const int written = write(id, text, size);
+    if (char *rest = what == TEAM_NATURE ? strstr(text, "\u306a\u3000\u305b\u3044\u304b\u304f") : NULL) *rest = 0; // Japanese: only the word itself
+    return written;
 }
 
 static int write(u32 id, char *text, int size) { // a sentence of the game as UTF-8

@@ -18,6 +18,8 @@ Load your save, press F1 and open the page Teams. Choose a pass, switch your tea
 - The lists have a search field. Moves and abilities show the Pokémon's own first; take away the check mark to see all.
 - Pokémon with other forms have a list for them, for example Deoxys, Wormadam or Unown.
 - "Max IVs" above the IVs sets all six to 31, here and in the boxes.
+- Beside the IVs stands which type and power Hidden Power has with them.
+- With the Japanese version of the game, all names are in Japanese.
 - Your saved passes stay as they are. The teams are in `teams.ini`, next to your settings, and the original Pokémon are put back before the game writes its save.
 
 ### Boxes
